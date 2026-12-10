@@ -21,6 +21,8 @@ export interface SiteMeta {
 	articleDate?: string | undefined;
 	description?: string;
 	ogImage?: string | undefined;
+	/** Overrides siteConfig.title in the header and the document title (used by the diary). */
+	siteName?: string | undefined;
 	title: string;
 }
 

@@ -1,0 +1,167 @@
+---
+// Entry form shared by /diary/new/ (create) and /diary/edit/?id=… (update).
+---
+
+<diary-editor class="block">
+	<p data-view="loading">loading…</p>
+
+	<p data-view="unconfigured" hidden>
+		supabase is not configured. set <code>PUBLIC_SUPABASE_URL</code> and
+		<code>PUBLIC_SUPABASE_PUBLISHABLE_KEY</code>.
+	</p>
+
+	<p data-view="missing" hidden>
+		<span data-missing-reason>entry not found.</span>
+		<a class="diary-link" href="/diary/">back to list</a>
+	</p>
+
+	<form class="space-y-4" data-view="editor" hidden>
+		<div class="grid gap-4 sm:grid-cols-[auto_1fr]">
+			<label class="diary-field">
+				date
+				<input class="diary-input" name="entry_date" required type="date" />
+			</label>
+			<label class="diary-field">
+				title
+				<input class="diary-input" maxlength="120" name="title" type="text" />
+			</label>
+		</div>
+		<label class="diary-field">
+			content
+			<textarea class="diary-input" name="content" required rows="16"></textarea>
+		</label>
+		<p class="diary-error" data-editor-error hidden role="alert"></p>
+		<div class="flex items-center gap-4">
+			<button class="diary-btn diary-btn--solid" data-action="save" type="submit">[ save ]</button>
+			<a class="diary-link" href="/diary/">cancel</a>
+		</div>
+	</form>
+</diary-editor>
+
+<script>
+	import {
+		COLUMNS,
+		DIARY_HOME,
+		TABLE,
+		createQuery,
+		setMessage,
+		showView,
+		todayLocal,
+		whenActivated,
+	} from "@/lib/diary";
+	import { type DiaryEntry, supabase } from "@/lib/supabase";
+
+	function initEditor(root: HTMLElement) {
+		const $ = createQuery(root);
+		const show = (view: "loading" | "unconfigured" | "missing" | "editor") => showView(root, view);
+
+		if (!supabase) {
+			show("unconfigured");
+			return;
+		}
+		const client = supabase;
+
+		const form = $<HTMLFormElement>('form[data-view="editor"]');
+		const dateInput = $<HTMLInputElement>('[name="entry_date"]');
+		const titleInput = $<HTMLInputElement>('[name="title"]');
+		const contentInput = $<HTMLTextAreaElement>('[name="content"]');
+		const saveBtn = $<HTMLButtonElement>('[data-action="save"]');
+		const editorError = $("[data-editor-error]");
+		const missingReason = $("[data-missing-reason]");
+
+		// With an id this page edits that entry, without one it creates a new entry.
+		const entryId = new URLSearchParams(window.location.search).get("id");
+		let opened = false;
+		let dirty = false;
+		let leaving = false;
+
+		const leave = () => {
+			leaving = true;
+			// replace(): the back button should not return to a form that was already saved.
+			window.location.replace(DIARY_HOME);
+		};
+
+		const open = async () => {
+			if (entryId) {
+				// RLS only returns the row when it belongs to the signed-in user.
+				const { data, error } = await client
+					.from(TABLE)
+					.select(COLUMNS)
+					.eq("id", entryId)
+					.maybeSingle();
+				if (error || !data) {
+					if (error) missingReason.textContent = `failed to load entry: ${error.message}`;
+					show("missing");
+					return;
+				}
+				const entry = data as DiaryEntry;
+				dateInput.value = entry.entry_date;
+				titleInput.value = entry.title;
+				contentInput.value = entry.content;
+			} else {
+				dateInput.value = todayLocal();
+			}
+			show("editor");
+			contentInput.focus();
+		};
+
+		form.addEventListener("input", () => {
+			dirty = true;
+		});
+
+		// Ask before closing or navigating away with unsaved text.
+		window.addEventListener("beforeunload", (event) => {
+			if (dirty && !leaving) event.preventDefault();
+		});
+
+		form.addEventListener("submit", async (event) => {
+			event.preventDefault();
+			const values = {
+				entry_date: dateInput.value,
+				title: titleInput.value.trim(),
+				content: contentInput.value,
+			};
+			setMessage(editorError, "");
+			saveBtn.disabled = true;
+			// user_id is filled in by the column default (auth.uid()) and checked by RLS.
+			const { error } = entryId
+				? await client.from(TABLE).update(values).eq("id", entryId)
+				: await client.from(TABLE).insert(values);
+			if (error) {
+				// Stay on the page so the text is not lost.
+				saveBtn.disabled = false;
+				setMessage(editorError, `failed to save: ${error.message}`);
+				return;
+			}
+			leave();
+		});
+
+		// Fires once with the stored session on load, then on every sign-in/out and token refresh.
+		client.auth.onAuthStateChange((_event, session) => {
+			if (!session) {
+				if (!opened) {
+					leave(); // not signed in: the sign-in form lives on the list page
+					return;
+				}
+				// Session lost while writing: keep the text on screen instead of redirecting.
+				setMessage(editorError, "signed out. sign in again in another tab, then save.");
+				return;
+			}
+			if (opened) {
+				setMessage(editorError, "");
+				return;
+			}
+			opened = true;
+			// supabase-js must not be awaited inside this callback, so defer the load.
+			setTimeout(() => void open(), 0);
+		});
+	}
+
+	class DiaryEditor extends HTMLElement {
+		connectedCallback() {
+			whenActivated(() => initEditor(this));
+		}
+	}
+
+	customElements.define("diary-editor", DiaryEditor);
+</script>

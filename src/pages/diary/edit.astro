@@ -1,0 +1,9 @@
+---
+// Expects ?id=<entry id>. The site is static, so the id cannot be part of the path.
+import Editor from "@/components/diary/Editor.astro";
+import DiaryLayout from "@/layouts/Diary.astro";
+---
+
+<DiaryLayout heading="diary/edit" title="edit entry">
+	<Editor />
+</DiaryLayout>

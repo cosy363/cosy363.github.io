@@ -8,16 +8,28 @@ import type { SiteMeta } from "@/types";
 
 interface Props {
 	meta: SiteMeta;
+	/** Hides the public navigation and the theme toggle in the header. */
+	hideMenu?: boolean;
+	/** Fixed palette for this page, set as data-page-theme on <html> (see layouts/Diary.astro). */
+	pageTheme?: string;
 }
 
 const {
-	meta: { articleDate, description = siteConfig.description, ogImage, title },
+	hideMenu = false,
+	meta: { articleDate, description = siteConfig.description, ogImage, siteName, title },
+	pageTheme,
 } = Astro.props;
 ---
 
-<html class="scroll-smooth" lang={siteConfig.lang}>
+<html class="scroll-smooth" data-page-theme={pageTheme} lang={siteConfig.lang}>
 	<head>
-		<BaseHead articleDate={articleDate} description={description} ogImage={ogImage} title={title} />
+		<BaseHead
+			articleDate={articleDate}
+			description={description}
+			ogImage={ogImage}
+			siteName={siteName}
+			title={title}
+		/>
 		<slot name="head" />
 	</head>
 	<body
@@ -25,7 +37,7 @@ const {
 	>
 		<ThemeProvider />
 		<SkipLink />
-		<Header />
+		<Header hideMenu={hideMenu} title={siteName} />
 		<main id="main">
 			<slot />
 		</main>

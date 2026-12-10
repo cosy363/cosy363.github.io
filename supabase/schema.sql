@@ -20,6 +20,11 @@ create index if not exists diary_entries_user_date_idx
 
 alter table public.diary_entries enable row level security;
 
+-- Table privileges for the Data API. Newer Supabase projects do not grant these
+-- automatically. Nothing is granted to anon; RLS below still limits rows to the owner.
+revoke all on public.diary_entries from anon;
+grant select, insert, update, delete on public.diary_entries to authenticated;
+
 -- No policy for the anon role: signed-out visitors cannot read or write anything.
 drop policy if exists "diary: owner can select" on public.diary_entries;
 create policy "diary: owner can select" on public.diary_entries

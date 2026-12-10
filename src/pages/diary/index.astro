@@ -1,24 +1,10 @@
 ---
-import PageLayout from "@/layouts/Base.astro";
-
-const meta = {
-	description: "Private diary",
-	title: "diary",
-};
-
-const inputClass =
-	"border-global-text/20 bg-global-bg focus:border-accent w-full rounded-md border px-3 py-2 outline-none";
-const primaryBtnClass =
-	"bg-accent text-global-bg cursor-pointer rounded-md px-3 py-1.5 font-semibold disabled:cursor-not-allowed disabled:opacity-50";
-const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
+import DiaryLayout from "@/layouts/Diary.astro";
 ---
 
-<PageLayout meta={meta}>
-	<meta content="noindex, nofollow" name="robots" slot="head" />
-	<h1 class="title mb-12">diary</h1>
-
+<DiaryLayout heading="diary">
 	{/* This page ships no diary content. Entries are fetched client-side after sign-in. */}
-	<diary-app class="block">
+	<diary-list class="block">
 		<p data-view="loading">loading…</p>
 
 		<p data-view="unconfigured" hidden>
@@ -27,114 +13,77 @@ const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
 		</p>
 
 		<form class="max-w-sm space-y-4" data-view="login" hidden>
-			<label class="block">
-				<span class="mb-1 block font-semibold">email</span>
-				<input autocomplete="username" class={inputClass} name="email" required type="email" />
+			<label class="diary-field">
+				email
+				<input autocomplete="username" class="diary-input" name="email" required type="email" />
 			</label>
-			<label class="block">
-				<span class="mb-1 block font-semibold">password</span>
+			<label class="diary-field">
+				password
 				<input
 					autocomplete="current-password"
-					class={inputClass}
+					class="diary-input"
 					name="password"
 					required
 					type="password"
 				/>
 			</label>
-			<p class="text-red-500" data-login-error hidden role="alert"></p>
-			<button class={primaryBtnClass} data-action="login" type="submit">sign in</button>
+			<p class="diary-error" data-login-error hidden role="alert"></p>
+			<button class="diary-btn diary-btn--solid" data-action="login" type="submit">
+				[ sign in ]
+			</button>
 		</form>
 
 		<section data-view="app" hidden>
 			<div class="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2">
-				<button class={primaryBtnClass} data-action="new" type="button">new entry</button>
-				<span class="ms-auto text-gray-600 dark:text-gray-400" data-user></span>
-				<button class={linkBtnClass} data-action="logout" type="button">sign out</button>
+				<a class="diary-btn" href="/diary/new/">[ new entry ]</a>
+				<span class="diary-dim ms-auto" data-user></span>
+				<button class="diary-link" data-action="logout" type="button">sign out</button>
 			</div>
 
-			<form class="mb-10 space-y-4" data-editor hidden>
-				<div class="grid gap-4 sm:grid-cols-[auto_1fr]">
-					<label class="block">
-						<span class="mb-1 block font-semibold">date</span>
-						<input class={inputClass} name="entry_date" required type="date" />
-					</label>
-					<label class="block">
-						<span class="mb-1 block font-semibold">title</span>
-						<input class={inputClass} maxlength="120" name="title" type="text" />
-					</label>
-				</div>
-				<label class="block">
-					<span class="mb-1 block font-semibold">content</span>
-					<textarea class={inputClass} name="content" required rows="12"></textarea>
-				</label>
-				<p class="text-red-500" data-editor-error hidden role="alert"></p>
-				<div class="flex items-center gap-4">
-					<button class={primaryBtnClass} data-action="save" type="submit">save</button>
-					<button class={linkBtnClass} data-action="cancel" type="button">cancel</button>
-				</div>
-			</form>
-
 			<p data-status hidden role="status"></p>
-			<ul class="space-y-6" data-list role="list"></ul>
-			<button class:list={[linkBtnClass, "mt-8"]} data-action="more" hidden type="button">
-				load more
-			</button>
+			<ul class="space-y-5" data-list role="list"></ul>
+			<button class="diary-link mt-8" data-action="more" hidden type="button">load more</button>
 		</section>
 
 		<template data-entry-template>
 			<li>
-				<article class="bg-global-text/5 rounded-md px-4 py-3">
+				<article class="diary-entry">
 					<header class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-						<time class="font-semibold text-gray-600 dark:text-gray-400" data-field="date"></time>
+						<time class="diary-date" data-field="date"></time>
 						<h2 class="text-accent-2 font-semibold" data-field="title"></h2>
 						<span class="ms-auto flex gap-3">
-							<button class={linkBtnClass} data-action="edit" type="button">edit</button>
-							<button class={linkBtnClass} data-action="delete" type="button">delete</button>
+							<a class="diary-link diary-link--dim" data-action="edit">edit</a>
+							<button class="diary-link diary-link--dim" data-action="delete" type="button">
+								delete
+							</button>
 						</span>
 					</header>
 					<p class="mt-3 break-words whitespace-pre-wrap" data-field="content"></p>
 				</article>
 			</li>
 		</template>
-	</diary-app>
-</PageLayout>
+	</diary-list>
+</DiaryLayout>
 
 <script>
+	import {
+		COLUMNS,
+		TABLE,
+		createQuery,
+		editUrl,
+		formatDate,
+		setMessage,
+		showView,
+		whenActivated,
+	} from "@/lib/diary";
 	import { type DiaryEntry, supabase } from "@/lib/supabase";
 
-	type View = "loading" | "unconfigured" | "login" | "app";
-
-	const TABLE = "diary_entries";
-	const COLUMNS = "id, entry_date, title, content, created_at, updated_at";
 	const PAGE_SIZE = 20;
 	const DELETE_CONFIRM_MS = 4000;
 
-	function todayLocal(): string {
-		const now = new Date();
-		const pad = (n: number) => String(n).padStart(2, "0");
-		return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-	}
-
-	function formatDate(isoDate: string): string {
-		const [year, month, day] = isoDate.split("-").map(Number);
-		if (!year || !month || !day) return isoDate;
-		const weekday = new Date(year, month - 1, day).toLocaleDateString(undefined, {
-			weekday: "short",
-		});
-		return `${isoDate} (${weekday})`;
-	}
-
-	function initDiary(root: HTMLElement) {
-		const $ = <T extends HTMLElement = HTMLElement>(selector: string): T => {
-			const el = root.querySelector<T>(selector);
-			if (!el) throw new Error(`diary: missing element ${selector}`);
-			return el;
-		};
-
-		const views = [...root.querySelectorAll<HTMLElement>("[data-view]")];
-		const show = (view: View) => {
-			for (const el of views) el.hidden = el.dataset.view !== view;
-		};
+	function initList(root: HTMLElement) {
+		const $ = createQuery(root);
+		const show = (view: "loading" | "unconfigured" | "login" | "app") => showView(root, view);
 
 		if (!supabase) {
 			show("unconfigured");
@@ -149,13 +98,6 @@ const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
 		const loginError = $("[data-login-error]");
 
 		const userLabel = $("[data-user]");
-		const editor = $<HTMLFormElement>("form[data-editor]");
-		const dateInput = $<HTMLInputElement>('[name="entry_date"]');
-		const titleInput = $<HTMLInputElement>('[name="title"]');
-		const contentInput = $<HTMLTextAreaElement>('[name="content"]');
-		const saveBtn = $<HTMLButtonElement>('[data-action="save"]');
-		const editorError = $("[data-editor-error]");
-
 		const status = $("[data-status]");
 		const list = $<HTMLUListElement>("[data-list]");
 		const moreBtn = $<HTMLButtonElement>('[data-action="more"]');
@@ -163,13 +105,7 @@ const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
 
 		let entries: DiaryEntry[] = [];
 		let hasMore = false;
-		let editingId: string | null = null;
 		let userId: string | null = null;
-
-		const setMessage = (el: HTMLElement, message: string) => {
-			el.textContent = message;
-			el.hidden = message === "";
-		};
 
 		const renderList = () => {
 			// Entry text is user content: only ever assigned through textContent.
@@ -192,6 +128,9 @@ const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
 				}
 				const content = field("content");
 				if (content) content.textContent = entry.content;
+				fragment
+					.querySelector<HTMLAnchorElement>('a[data-action="edit"]')
+					?.setAttribute("href", editUrl(entry.id));
 				return fragment;
 			});
 			list.replaceChildren(...nodes);
@@ -202,7 +141,7 @@ const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
 		const loadEntries = async (reset: boolean) => {
 			const requestedBy = userId;
 			const from = reset ? 0 : entries.length;
-			if (reset) setMessage(status, "loading…");
+			if (reset && entries.length === 0) setMessage(status, "loading…");
 			moreBtn.disabled = true;
 
 			// range() is inclusive, so this asks for one extra row to learn whether more exist.
@@ -227,23 +166,6 @@ const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
 			renderList();
 		};
 
-		const openEditor = (entry?: DiaryEntry) => {
-			editingId = entry?.id ?? null;
-			dateInput.value = entry?.entry_date ?? todayLocal();
-			titleInput.value = entry?.title ?? "";
-			contentInput.value = entry?.content ?? "";
-			setMessage(editorError, "");
-			editor.hidden = false;
-			editor.scrollIntoView({ block: "nearest" });
-			contentInput.focus();
-		};
-
-		const closeEditor = () => {
-			editor.hidden = true;
-			editor.reset();
-			editingId = null;
-		};
-
 		loginForm.addEventListener("submit", async (event) => {
 			event.preventDefault();
 			setMessage(loginError, "");
@@ -262,45 +184,14 @@ const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
 			void client.auth.signOut({ scope: "local" });
 		});
 
-		$('[data-action="new"]').addEventListener("click", () => openEditor());
-		$('[data-action="cancel"]').addEventListener("click", closeEditor);
 		moreBtn.addEventListener("click", () => void loadEntries(false));
-
-		editor.addEventListener("submit", async (event) => {
-			event.preventDefault();
-			const values = {
-				entry_date: dateInput.value,
-				title: titleInput.value.trim(),
-				content: contentInput.value,
-			};
-			setMessage(editorError, "");
-			saveBtn.disabled = true;
-			// user_id is filled in by the column default (auth.uid()) and checked by RLS.
-			const { error } = editingId
-				? await client.from(TABLE).update(values).eq("id", editingId)
-				: await client.from(TABLE).insert(values);
-			saveBtn.disabled = false;
-			if (error) {
-				// Keep the editor open so the text is not lost.
-				setMessage(editorError, `failed to save: ${error.message}`);
-				return;
-			}
-			closeEditor();
-			await loadEntries(true);
-		});
 
 		list.addEventListener("click", async (event) => {
 			if (!(event.target instanceof Element)) return;
-			const button = event.target.closest<HTMLButtonElement>("button[data-action]");
+			const button = event.target.closest<HTMLButtonElement>('button[data-action="delete"]');
 			const id = button?.closest<HTMLElement>("li[data-id]")?.dataset.id;
 			const entry = entries.find((e) => e.id === id);
 			if (!button || !entry) return;
-
-			if (button.dataset.action === "edit") {
-				openEditor(entry);
-				return;
-			}
-			if (button.dataset.action !== "delete") return;
 
 			// First click arms the button, second click within the window deletes.
 			if (button.dataset.armed !== "true") {
@@ -320,9 +211,13 @@ const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
 				setMessage(status, `failed to delete: ${error.message}`);
 				return;
 			}
-			if (editingId === entry.id) closeEditor();
 			entries = entries.filter((e) => e.id !== entry.id);
 			renderList();
+		});
+
+		// Coming back through the back/forward cache: an entry may have been added or edited.
+		window.addEventListener("pageshow", (event) => {
+			if (event.persisted && userId) void loadEntries(true);
 		});
 
 		// Fires once with the stored session on load, then on every sign-in/out and token refresh.
@@ -333,7 +228,6 @@ const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
 				entries = [];
 				hasMore = false;
 				list.replaceChildren();
-				closeEditor();
 				show("login");
 				return;
 			}
@@ -346,11 +240,11 @@ const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
 		});
 	}
 
-	class DiaryApp extends HTMLElement {
+	class DiaryList extends HTMLElement {
 		connectedCallback() {
-			initDiary(this);
+			whenActivated(() => initList(this));
 		}
 	}
 
-	customElements.define("diary-app", DiaryApp);
+	customElements.define("diary-list", DiaryList);
 </script>
