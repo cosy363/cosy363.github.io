@@ -43,6 +43,11 @@ const meta = { description: "Private diary", siteName: "lifelog", title };
 		--diary-error: #ff6b6b;
 	}
 
+	/* The header logo is colorful: keep it monochrome on the diary pages. */
+	html[data-page-theme="matrix"] #main-header img {
+		filter: grayscale(1);
+	}
+
 	.diary-dim {
 		color: var(--diary-dim);
 	}
