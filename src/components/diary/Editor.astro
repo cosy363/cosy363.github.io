@@ -1,5 +1,6 @@
 ---
-// Entry form shared by /diary/new/ (create) and /diary/edit/?id=… (update).
+// Entry form shared by /diary/new/ (create, optional ?date=YYYY-MM-DD) and
+// /diary/edit/?id=… (update).
 ---
 
 <diary-editor class="block">
@@ -44,6 +45,7 @@
 		DIARY_HOME,
 		TABLE,
 		createQuery,
+		isIsoDate,
 		setMessage,
 		showView,
 		todayLocal,
@@ -70,7 +72,10 @@
 		const missingReason = $("[data-missing-reason]");
 
 		// With an id this page edits that entry, without one it creates a new entry.
-		const entryId = new URLSearchParams(window.location.search).get("id");
+		const params = new URLSearchParams(window.location.search);
+		const entryId = params.get("id");
+		// Set by the calendar on the list page when an empty day is picked.
+		const presetDate = params.get("date");
 		let opened = false;
 		let dirty = false;
 		let leaving = false;
@@ -99,7 +104,7 @@
 				titleInput.value = entry.title;
 				contentInput.value = entry.content;
 			} else {
-				dateInput.value = todayLocal();
+				dateInput.value = presetDate && isIsoDate(presetDate) ? presetDate : todayLocal();
 			}
 			show("editor");
 			contentInput.focus();

@@ -137,6 +137,88 @@ const meta = { description: "Private diary", siteName: "lifelog", title };
 		font-weight: 600;
 	}
 
+	/* Month calendar on the list page (src/pages/diary/index.astro). */
+	.diary-cal {
+		max-width: 22rem;
+		border: 1px solid var(--diary-border);
+		border-radius: 2px;
+		background: var(--diary-surface);
+		padding: 0.75rem;
+	}
+
+	.diary-cal-nav {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin-bottom: 0.5rem;
+	}
+
+	.diary-cal-step {
+		width: 2rem;
+		height: 2rem;
+		border: 1px solid var(--diary-border);
+		border-radius: 2px;
+		color: var(--color-global-text);
+		cursor: pointer;
+	}
+
+	.diary-cal-step:hover {
+		border-color: var(--color-accent);
+		color: var(--color-accent);
+	}
+
+	.diary-cal-grid {
+		display: grid;
+		grid-template-columns: repeat(7, minmax(0, 1fr));
+		gap: 2px;
+		text-align: center;
+	}
+
+	.diary-cal-weekday {
+		padding: 0.25rem 0;
+		color: var(--diary-dim);
+		font-size: 0.75rem;
+	}
+
+	.diary-cal-day {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 2.25rem;
+		border: 1px solid transparent;
+		border-radius: 2px;
+		color: var(--diary-dim);
+		cursor: pointer;
+	}
+
+	.diary-cal-day:hover {
+		border-color: var(--diary-border);
+		color: var(--color-global-text);
+	}
+
+	/* A day that has at least one entry. */
+	.diary-cal-day--has {
+		background: color-mix(in oklab, var(--color-accent) 12%, transparent);
+		color: var(--color-accent);
+		font-weight: 700;
+	}
+
+	.diary-cal-day--has:hover {
+		border-color: var(--color-accent);
+		color: var(--color-accent);
+	}
+
+	.diary-cal-day--today {
+		border-color: var(--diary-dim);
+	}
+
+	/* The day currently used as the list filter. */
+	.diary-cal-day[aria-pressed="true"] {
+		border-color: var(--color-accent);
+		background: var(--color-accent);
+		color: var(--diary-on-accent);
+	}
+
 	.diary-cursor {
 		animation: diary-blink 1.1s steps(1) infinite;
 	}

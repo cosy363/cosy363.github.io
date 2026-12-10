@@ -34,12 +34,48 @@ import DiaryLayout from "@/layouts/Diary.astro";
 		</form>
 
 		<section data-view="app" hidden>
-			<div class="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2">
+			<div class="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
 				<a class="diary-btn" href="/diary/new/">[ new entry ]</a>
 				<span class="diary-dim ms-auto" data-user></span>
 				<button class="diary-link" data-action="logout" type="button">sign out</button>
 			</div>
 
+			{/* Folded by default. While open, the list below is limited to the shown month. */}
+			<div class="mb-8">
+				<button
+					aria-controls="diary-calendar"
+					aria-expanded="false"
+					class="diary-link diary-link--dim"
+					data-action="toggle-calendar"
+					type="button">[+] calendar</button
+				>
+				<div class="diary-cal mt-3" data-calendar hidden id="diary-calendar">
+					<div class="diary-cal-nav">
+						<button
+							aria-label="previous month"
+							class="diary-cal-step"
+							data-action="prev-month"
+							type="button">&lt;</button
+						>
+						<span class="text-accent-2 font-semibold" data-month-label></span>
+						<button
+							aria-label="next month"
+							class="diary-cal-step"
+							data-action="next-month"
+							type="button">&gt;</button
+						>
+						<button
+							class="diary-link diary-link--dim ms-auto"
+							data-action="this-month"
+							type="button">today</button
+						>
+					</div>
+					<div aria-hidden="true" class="diary-cal-grid" data-weekdays></div>
+					<div class="diary-cal-grid" data-days></div>
+				</div>
+			</div>
+
+			<p class="diary-dim mb-4" data-scope hidden></p>
 			<p data-status hidden role="status"></p>
 			<ul class="space-y-5" data-list role="list"></ul>
 			<button class="diary-link mt-8" data-action="more" hidden type="button">load more</button>
@@ -69,17 +105,44 @@ import DiaryLayout from "@/layouts/Diary.astro";
 	import {
 		COLUMNS,
 		TABLE,
+		calendarCells,
 		createQuery,
 		editUrl,
 		formatDate,
+		isMonth,
+		monthRange,
+		newUrl,
 		setMessage,
+		shiftMonth,
 		showView,
+		todayLocal,
+		weekdayLabels,
 		whenActivated,
 	} from "@/lib/diary";
 	import { type DiaryEntry, supabase } from "@/lib/supabase";
 
 	const PAGE_SIZE = 20;
 	const DELETE_CONFIRM_MS = 4000;
+	// Remembers the open calendar month for this tab, so it survives a trip to the editor.
+	const MONTH_KEY = "diary:calendar-month";
+
+	function readStoredMonth(): string | null {
+		try {
+			const value = sessionStorage.getItem(MONTH_KEY);
+			return value && isMonth(value) ? value : null;
+		} catch {
+			return null; // storage blocked: the calendar simply starts folded
+		}
+	}
+
+	function storeMonth(month: string | null) {
+		try {
+			if (month) sessionStorage.setItem(MONTH_KEY, month);
+			else sessionStorage.removeItem(MONTH_KEY);
+		} catch {
+			// not persisted, nothing else to do
+		}
+	}
 
 	function initList(root: HTMLElement) {
 		const $ = createQuery(root);
@@ -98,6 +161,12 @@ import DiaryLayout from "@/layouts/Diary.astro";
 		const loginError = $("[data-login-error]");
 
 		const userLabel = $("[data-user]");
+		const toggleBtn = $<HTMLButtonElement>('[data-action="toggle-calendar"]');
+		const calendar = $("[data-calendar]");
+		const monthLabel = $("[data-month-label]");
+		const weekdays = $("[data-weekdays]");
+		const days = $("[data-days]");
+		const scope = $("[data-scope]");
 		const status = $("[data-status]");
 		const list = $<HTMLUListElement>("[data-list]");
 		const moreBtn = $<HTMLButtonElement>('[data-action="more"]');
@@ -106,10 +175,69 @@ import DiaryLayout from "@/layouts/Diary.astro";
 		let entries: DiaryEntry[] = [];
 		let hasMore = false;
 		let userId: string | null = null;
+		// null: calendar folded, all entries with paging. "YYYY-MM": calendar open on that month.
+		let month: string | null = readStoredMonth();
+		// A day picked in the calendar narrows the list to that date.
+		let selectedDay: string | null = null;
+		let loadSeq = 0;
+
+		weekdays.replaceChildren(
+			...weekdayLabels().map((label) => {
+				const cell = document.createElement("span");
+				cell.className = "diary-cal-weekday";
+				cell.textContent = label;
+				return cell;
+			}),
+		);
+
+		const renderCalendar = () => {
+			const open = month !== null;
+			calendar.hidden = !open;
+			toggleBtn.setAttribute("aria-expanded", String(open));
+			toggleBtn.textContent = open ? "[-] calendar" : "[+] calendar";
+			if (month === null) return;
+
+			monthLabel.textContent = month;
+			const counts = new Map<string, number>();
+			for (const entry of entries) {
+				counts.set(entry.entry_date, (counts.get(entry.entry_date) ?? 0) + 1);
+			}
+			const today = todayLocal();
+			const cells = calendarCells(month).map((date) => {
+				if (!date) return document.createElement("span");
+				const count = counts.get(date) ?? 0;
+				let cell: HTMLElement;
+				if (count > 0) {
+					// A day with entries filters the list.
+					const button = document.createElement("button");
+					button.type = "button";
+					button.dataset.date = date;
+					button.setAttribute("aria-pressed", String(date === selectedDay));
+					button.setAttribute(
+						"aria-label",
+						`${date}, ${count} ${count === 1 ? "entry" : "entries"}`,
+					);
+					cell = button;
+				} else {
+					// An empty day opens the editor with that date filled in.
+					const link = document.createElement("a");
+					link.href = newUrl(date);
+					link.setAttribute("aria-label", `${date}, write an entry`);
+					cell = link;
+				}
+				cell.className = "diary-cal-day";
+				if (count > 0) cell.classList.add("diary-cal-day--has");
+				if (date === today) cell.classList.add("diary-cal-day--today");
+				cell.textContent = String(Number(date.slice(8)));
+				return cell;
+			});
+			days.replaceChildren(...cells);
+		};
 
 		const renderList = () => {
+			const shown = selectedDay ? entries.filter((e) => e.entry_date === selectedDay) : entries;
 			// Entry text is user content: only ever assigned through textContent.
-			const nodes = entries.map((entry) => {
+			const nodes = shown.map((entry) => {
 				const fragment = template.content.cloneNode(true) as DocumentFragment;
 				const field = (name: string) =>
 					fragment.querySelector<HTMLElement>(`[data-field="${name}"]`);
@@ -134,37 +262,81 @@ import DiaryLayout from "@/layouts/Diary.astro";
 				return fragment;
 			});
 			list.replaceChildren(...nodes);
-			moreBtn.hidden = !hasMore;
-			setMessage(status, entries.length === 0 ? "no entries yet." : "");
+			moreBtn.hidden = month !== null || !hasMore;
+			setMessage(scope, month ? `# ${selectedDay ?? month}` : "");
+			const empty = month ? `no entries in ${month}.` : "no entries yet.";
+			setMessage(status, shown.length === 0 ? empty : "");
+		};
+
+		const render = () => {
+			renderCalendar();
+			renderList();
 		};
 
 		const loadEntries = async (reset: boolean) => {
 			const requestedBy = userId;
+			const seq = ++loadSeq;
 			const from = reset ? 0 : entries.length;
 			if (reset && entries.length === 0) setMessage(status, "loading…");
 			moreBtn.disabled = true;
 
-			// range() is inclusive, so this asks for one extra row to learn whether more exist.
-			const { data, error } = await client
-				.from(TABLE)
-				.select(COLUMNS)
+			const base = client.from(TABLE).select(COLUMNS);
+			const range = month ? monthRange(month) : null;
+			const ordered = (range ? base.gte("entry_date", range.from).lt("entry_date", range.to) : base)
 				.order("entry_date", { ascending: false })
-				.order("created_at", { ascending: false })
-				.range(from, from + PAGE_SIZE);
+				.order("created_at", { ascending: false });
+			// A month is loaded whole. Without a month, range() is inclusive, so this asks
+			// for one extra row to learn whether more exist.
+			const { data, error } = await (range ? ordered : ordered.range(from, from + PAGE_SIZE));
 
 			moreBtn.disabled = false;
-			if (requestedBy !== userId) return; // signed out or switched user while loading
+			// Signed out, switched user, or a newer load (e.g. another month) started meanwhile.
+			if (requestedBy !== userId || seq !== loadSeq) return;
 			if (error) {
 				setMessage(status, `failed to load entries: ${error.message}`);
 				return;
 			}
 
 			const rows = (data ?? []) as DiaryEntry[];
-			hasMore = rows.length > PAGE_SIZE;
-			const page = rows.slice(0, PAGE_SIZE);
-			entries = reset ? page : [...entries, ...page];
-			renderList();
+			if (range) {
+				hasMore = false;
+				entries = rows;
+			} else {
+				hasMore = rows.length > PAGE_SIZE;
+				const page = rows.slice(0, PAGE_SIZE);
+				entries = reset ? page : [...entries, ...page];
+			}
+			render();
 		};
+
+		const setMonth = (next: string | null) => {
+			month = next;
+			selectedDay = null;
+			entries = [];
+			hasMore = false;
+			storeMonth(next);
+			render();
+			void loadEntries(true);
+		};
+
+		const currentMonth = () => todayLocal().slice(0, 7);
+
+		toggleBtn.addEventListener("click", () => setMonth(month === null ? currentMonth() : null));
+		$('[data-action="prev-month"]').addEventListener("click", () => {
+			if (month) setMonth(shiftMonth(month, -1));
+		});
+		$('[data-action="next-month"]').addEventListener("click", () => {
+			if (month) setMonth(shiftMonth(month, 1));
+		});
+		$('[data-action="this-month"]').addEventListener("click", () => setMonth(currentMonth()));
+
+		days.addEventListener("click", (event) => {
+			if (!(event.target instanceof Element)) return;
+			const date = event.target.closest<HTMLButtonElement>("button[data-date]")?.dataset.date;
+			if (!date) return;
+			selectedDay = selectedDay === date ? null : date; // second click clears the filter
+			render();
+		});
 
 		loginForm.addEventListener("submit", async (event) => {
 			event.preventDefault();
@@ -212,7 +384,9 @@ import DiaryLayout from "@/layouts/Diary.astro";
 				return;
 			}
 			entries = entries.filter((e) => e.id !== entry.id);
-			renderList();
+			// The picked day has no entries left: go back to the whole month.
+			if (selectedDay && !entries.some((e) => e.entry_date === selectedDay)) selectedDay = null;
+			render();
 		});
 
 		// Coming back through the back/forward cache: an entry may have been added or edited.
@@ -227,7 +401,9 @@ import DiaryLayout from "@/layouts/Diary.astro";
 				userId = null;
 				entries = [];
 				hasMore = false;
+				selectedDay = null;
 				list.replaceChildren();
+				days.replaceChildren();
 				show("login");
 				return;
 			}
@@ -235,6 +411,7 @@ import DiaryLayout from "@/layouts/Diary.astro";
 			userId = nextUserId;
 			userLabel.textContent = session?.user.email ?? "";
 			show("app");
+			render();
 			// supabase-js must not be awaited inside this callback, so defer the first load.
 			setTimeout(() => void loadEntries(true), 0);
 		});
