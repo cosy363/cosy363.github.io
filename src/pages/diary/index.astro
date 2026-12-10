@@ -1,0 +1,356 @@
+---
+import PageLayout from "@/layouts/Base.astro";
+
+const meta = {
+	description: "Private diary",
+	title: "diary",
+};
+
+const inputClass =
+	"border-global-text/20 bg-global-bg focus:border-accent w-full rounded-md border px-3 py-2 outline-none";
+const primaryBtnClass =
+	"bg-accent text-global-bg cursor-pointer rounded-md px-3 py-1.5 font-semibold disabled:cursor-not-allowed disabled:opacity-50";
+const linkBtnClass = "cactus-link cursor-pointer disabled:opacity-50";
+---
+
+<PageLayout meta={meta}>
+	<meta content="noindex, nofollow" name="robots" slot="head" />
+	<h1 class="title mb-12">diary</h1>
+
+	{/* This page ships no diary content. Entries are fetched client-side after sign-in. */}
+	<diary-app class="block">
+		<p data-view="loading">loading…</p>
+
+		<p data-view="unconfigured" hidden>
+			supabase is not configured. set <code>PUBLIC_SUPABASE_URL</code> and
+			<code>PUBLIC_SUPABASE_PUBLISHABLE_KEY</code>.
+		</p>
+
+		<form class="max-w-sm space-y-4" data-view="login" hidden>
+			<label class="block">
+				<span class="mb-1 block font-semibold">email</span>
+				<input autocomplete="username" class={inputClass} name="email" required type="email" />
+			</label>
+			<label class="block">
+				<span class="mb-1 block font-semibold">password</span>
+				<input
+					autocomplete="current-password"
+					class={inputClass}
+					name="password"
+					required
+					type="password"
+				/>
+			</label>
+			<p class="text-red-500" data-login-error hidden role="alert"></p>
+			<button class={primaryBtnClass} data-action="login" type="submit">sign in</button>
+		</form>
+
+		<section data-view="app" hidden>
+			<div class="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2">
+				<button class={primaryBtnClass} data-action="new" type="button">new entry</button>
+				<span class="ms-auto text-gray-600 dark:text-gray-400" data-user></span>
+				<button class={linkBtnClass} data-action="logout" type="button">sign out</button>
+			</div>
+
+			<form class="mb-10 space-y-4" data-editor hidden>
+				<div class="grid gap-4 sm:grid-cols-[auto_1fr]">
+					<label class="block">
+						<span class="mb-1 block font-semibold">date</span>
+						<input class={inputClass} name="entry_date" required type="date" />
+					</label>
+					<label class="block">
+						<span class="mb-1 block font-semibold">title</span>
+						<input class={inputClass} maxlength="120" name="title" type="text" />
+					</label>
+				</div>
+				<label class="block">
+					<span class="mb-1 block font-semibold">content</span>
+					<textarea class={inputClass} name="content" required rows="12"></textarea>
+				</label>
+				<p class="text-red-500" data-editor-error hidden role="alert"></p>
+				<div class="flex items-center gap-4">
+					<button class={primaryBtnClass} data-action="save" type="submit">save</button>
+					<button class={linkBtnClass} data-action="cancel" type="button">cancel</button>
+				</div>
+			</form>
+
+			<p data-status hidden role="status"></p>
+			<ul class="space-y-6" data-list role="list"></ul>
+			<button class:list={[linkBtnClass, "mt-8"]} data-action="more" hidden type="button">
+				load more
+			</button>
+		</section>
+
+		<template data-entry-template>
+			<li>
+				<article class="bg-global-text/5 rounded-md px-4 py-3">
+					<header class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+						<time class="font-semibold text-gray-600 dark:text-gray-400" data-field="date"></time>
+						<h2 class="text-accent-2 font-semibold" data-field="title"></h2>
+						<span class="ms-auto flex gap-3">
+							<button class={linkBtnClass} data-action="edit" type="button">edit</button>
+							<button class={linkBtnClass} data-action="delete" type="button">delete</button>
+						</span>
+					</header>
+					<p class="mt-3 break-words whitespace-pre-wrap" data-field="content"></p>
+				</article>
+			</li>
+		</template>
+	</diary-app>
+</PageLayout>
+
+<script>
+	import { type DiaryEntry, supabase } from "@/lib/supabase";
+
+	type View = "loading" | "unconfigured" | "login" | "app";
+
+	const TABLE = "diary_entries";
+	const COLUMNS = "id, entry_date, title, content, created_at, updated_at";
+	const PAGE_SIZE = 20;
+	const DELETE_CONFIRM_MS = 4000;
+
+	function todayLocal(): string {
+		const now = new Date();
+		const pad = (n: number) => String(n).padStart(2, "0");
+		return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+	}
+
+	function formatDate(isoDate: string): string {
+		const [year, month, day] = isoDate.split("-").map(Number);
+		if (!year || !month || !day) return isoDate;
+		const weekday = new Date(year, month - 1, day).toLocaleDateString(undefined, {
+			weekday: "short",
+		});
+		return `${isoDate} (${weekday})`;
+	}
+
+	function initDiary(root: HTMLElement) {
+		const $ = <T extends HTMLElement = HTMLElement>(selector: string): T => {
+			const el = root.querySelector<T>(selector);
+			if (!el) throw new Error(`diary: missing element ${selector}`);
+			return el;
+		};
+
+		const views = [...root.querySelectorAll<HTMLElement>("[data-view]")];
+		const show = (view: View) => {
+			for (const el of views) el.hidden = el.dataset.view !== view;
+		};
+
+		if (!supabase) {
+			show("unconfigured");
+			return;
+		}
+		const client = supabase;
+
+		const loginForm = $<HTMLFormElement>('form[data-view="login"]');
+		const emailInput = $<HTMLInputElement>('[name="email"]');
+		const passwordInput = $<HTMLInputElement>('[name="password"]');
+		const loginBtn = $<HTMLButtonElement>('[data-action="login"]');
+		const loginError = $("[data-login-error]");
+
+		const userLabel = $("[data-user]");
+		const editor = $<HTMLFormElement>("form[data-editor]");
+		const dateInput = $<HTMLInputElement>('[name="entry_date"]');
+		const titleInput = $<HTMLInputElement>('[name="title"]');
+		const contentInput = $<HTMLTextAreaElement>('[name="content"]');
+		const saveBtn = $<HTMLButtonElement>('[data-action="save"]');
+		const editorError = $("[data-editor-error]");
+
+		const status = $("[data-status]");
+		const list = $<HTMLUListElement>("[data-list]");
+		const moreBtn = $<HTMLButtonElement>('[data-action="more"]');
+		const template = $<HTMLTemplateElement>("template[data-entry-template]");
+
+		let entries: DiaryEntry[] = [];
+		let hasMore = false;
+		let editingId: string | null = null;
+		let userId: string | null = null;
+
+		const setMessage = (el: HTMLElement, message: string) => {
+			el.textContent = message;
+			el.hidden = message === "";
+		};
+
+		const renderList = () => {
+			// Entry text is user content: only ever assigned through textContent.
+			const nodes = entries.map((entry) => {
+				const fragment = template.content.cloneNode(true) as DocumentFragment;
+				const field = (name: string) =>
+					fragment.querySelector<HTMLElement>(`[data-field="${name}"]`);
+				const item = fragment.querySelector<HTMLElement>("li");
+				if (item) item.dataset.id = entry.id;
+
+				const date = field("date");
+				if (date) {
+					date.textContent = formatDate(entry.entry_date);
+					date.setAttribute("datetime", entry.entry_date);
+				}
+				const title = field("title");
+				if (title) {
+					title.textContent = entry.title;
+					title.hidden = entry.title === "";
+				}
+				const content = field("content");
+				if (content) content.textContent = entry.content;
+				return fragment;
+			});
+			list.replaceChildren(...nodes);
+			moreBtn.hidden = !hasMore;
+			setMessage(status, entries.length === 0 ? "no entries yet." : "");
+		};
+
+		const loadEntries = async (reset: boolean) => {
+			const requestedBy = userId;
+			const from = reset ? 0 : entries.length;
+			if (reset) setMessage(status, "loading…");
+			moreBtn.disabled = true;
+
+			// range() is inclusive, so this asks for one extra row to learn whether more exist.
+			const { data, error } = await client
+				.from(TABLE)
+				.select(COLUMNS)
+				.order("entry_date", { ascending: false })
+				.order("created_at", { ascending: false })
+				.range(from, from + PAGE_SIZE);
+
+			moreBtn.disabled = false;
+			if (requestedBy !== userId) return; // signed out or switched user while loading
+			if (error) {
+				setMessage(status, `failed to load entries: ${error.message}`);
+				return;
+			}
+
+			const rows = (data ?? []) as DiaryEntry[];
+			hasMore = rows.length > PAGE_SIZE;
+			const page = rows.slice(0, PAGE_SIZE);
+			entries = reset ? page : [...entries, ...page];
+			renderList();
+		};
+
+		const openEditor = (entry?: DiaryEntry) => {
+			editingId = entry?.id ?? null;
+			dateInput.value = entry?.entry_date ?? todayLocal();
+			titleInput.value = entry?.title ?? "";
+			contentInput.value = entry?.content ?? "";
+			setMessage(editorError, "");
+			editor.hidden = false;
+			editor.scrollIntoView({ block: "nearest" });
+			contentInput.focus();
+		};
+
+		const closeEditor = () => {
+			editor.hidden = true;
+			editor.reset();
+			editingId = null;
+		};
+
+		loginForm.addEventListener("submit", async (event) => {
+			event.preventDefault();
+			setMessage(loginError, "");
+			loginBtn.disabled = true;
+			const { error } = await client.auth.signInWithPassword({
+				email: emailInput.value.trim(),
+				password: passwordInput.value,
+			});
+			loginBtn.disabled = false;
+			if (error) setMessage(loginError, error.message);
+			else loginForm.reset();
+		});
+
+		$('[data-action="logout"]').addEventListener("click", () => {
+			// "local" keeps sessions on other devices signed in.
+			void client.auth.signOut({ scope: "local" });
+		});
+
+		$('[data-action="new"]').addEventListener("click", () => openEditor());
+		$('[data-action="cancel"]').addEventListener("click", closeEditor);
+		moreBtn.addEventListener("click", () => void loadEntries(false));
+
+		editor.addEventListener("submit", async (event) => {
+			event.preventDefault();
+			const values = {
+				entry_date: dateInput.value,
+				title: titleInput.value.trim(),
+				content: contentInput.value,
+			};
+			setMessage(editorError, "");
+			saveBtn.disabled = true;
+			// user_id is filled in by the column default (auth.uid()) and checked by RLS.
+			const { error } = editingId
+				? await client.from(TABLE).update(values).eq("id", editingId)
+				: await client.from(TABLE).insert(values);
+			saveBtn.disabled = false;
+			if (error) {
+				// Keep the editor open so the text is not lost.
+				setMessage(editorError, `failed to save: ${error.message}`);
+				return;
+			}
+			closeEditor();
+			await loadEntries(true);
+		});
+
+		list.addEventListener("click", async (event) => {
+			if (!(event.target instanceof Element)) return;
+			const button = event.target.closest<HTMLButtonElement>("button[data-action]");
+			const id = button?.closest<HTMLElement>("li[data-id]")?.dataset.id;
+			const entry = entries.find((e) => e.id === id);
+			if (!button || !entry) return;
+
+			if (button.dataset.action === "edit") {
+				openEditor(entry);
+				return;
+			}
+			if (button.dataset.action !== "delete") return;
+
+			// First click arms the button, second click within the window deletes.
+			if (button.dataset.armed !== "true") {
+				button.dataset.armed = "true";
+				button.textContent = "really delete?";
+				setTimeout(() => {
+					button.dataset.armed = "false";
+					button.textContent = "delete";
+				}, DELETE_CONFIRM_MS);
+				return;
+			}
+
+			button.disabled = true;
+			const { error } = await client.from(TABLE).delete().eq("id", entry.id);
+			if (error) {
+				button.disabled = false;
+				setMessage(status, `failed to delete: ${error.message}`);
+				return;
+			}
+			if (editingId === entry.id) closeEditor();
+			entries = entries.filter((e) => e.id !== entry.id);
+			renderList();
+		});
+
+		// Fires once with the stored session on load, then on every sign-in/out and token refresh.
+		client.auth.onAuthStateChange((_event, session) => {
+			const nextUserId = session?.user.id ?? null;
+			if (!nextUserId) {
+				userId = null;
+				entries = [];
+				hasMore = false;
+				list.replaceChildren();
+				closeEditor();
+				show("login");
+				return;
+			}
+			if (nextUserId === userId) return; // token refresh: nothing to redraw
+			userId = nextUserId;
+			userLabel.textContent = session?.user.email ?? "";
+			show("app");
+			// supabase-js must not be awaited inside this callback, so defer the first load.
+			setTimeout(() => void loadEntries(true), 0);
+		});
+	}
+
+	class DiaryApp extends HTMLElement {
+		connectedCallback() {
+			initDiary(this);
+		}
+	}
+
+	customElements.define("diary-app", DiaryApp);
+</script>

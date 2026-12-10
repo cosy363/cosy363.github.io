@@ -28,7 +28,8 @@ export default defineConfig({
 	integrations: [
 		expressiveCode(expressiveCodeOptions),
 		icon(),
-		sitemap(),
+		// the private diary page is not meant to be discovered
+		sitemap({ filter: (page) => !new URL(page).pathname.startsWith("/diary/") }),
 		mdx(),
 		robotsTxt(),
 		webmanifest({
@@ -102,6 +103,14 @@ export default defineConfig({
 			WEBMENTION_API_KEY: envField.string({ context: "server", access: "secret", optional: true }),
 			WEBMENTION_URL: envField.string({ context: "client", access: "public", optional: true }),
 			WEBMENTION_PINGBACK: envField.string({ context: "client", access: "public", optional: true }),
+			// Used by the private diary (src/pages/diary). Both values are public by design,
+			// row access is enforced by Row Level Security (supabase/schema.sql).
+			PUBLIC_SUPABASE_URL: envField.string({ context: "client", access: "public", optional: true }),
+			PUBLIC_SUPABASE_PUBLISHABLE_KEY: envField.string({
+				context: "client",
+				access: "public",
+				optional: true,
+			}),
 		},
 	},
 });
